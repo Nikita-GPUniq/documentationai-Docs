@@ -44,9 +44,9 @@
       "url": "https://pypi.org/project/GPUniq/"
     },
     {
-      "name": "Telegram",
+      "name": "Telegram support",
       "icon": "telegram",
-      "url": "https://t.me/gpuniq"
+      "url": "https://t.me/GPUniq_bot"
     }
   ],
   "navigation": [
@@ -124,7 +124,7 @@
     }
   ],
   "footerSocials": {
-    "telegram": "https://t.me/gpuniq",
+    "telegram": "https://t.me/GPUniq_bot",
     "website": "https://gpuniq.com"
   },
   "api": {
