@@ -312,21 +312,19 @@ allowed to fail a render you paid for.
 
 ## Models & pricing
 
-Video models are billed per delivered video or per second of output —
-the `Headline / video` column is the cheapest default configuration, not a
-flat rate. The exact amount charged is always in the completion response's
-`cost_usd`.
+The table lists standard rates per video or per second. For an account-specific
+estimate, send the job body to `POST /v1/llm/videos/jobs/estimate`. This
+request does not start a render. The completed job reports the actual
+charge in `data.cost_usd`.
 
-To know the price of a specific configuration before starting it, send the
-kickoff body to `POST /v1/llm/videos/jobs/estimate` — Kling / Veo are
-priced off the very route the kickoff would use, per-second lines off
-resolution and duration (reference clips add their input seconds at the
-upstream's cap). The catalog's `pricing` block carries the tables:
-`per_second_usd` by resolution for the per-second lines and
-`by_resolution_usd` per clip for Kling / Veo at the defaults listed in
-`assumes`.
+Check [current rates](https://api.gpuniq.com/v1/llm/models/catalog) in
+each model's `pricing` block. For models billed by the second, look up
+`per_second_usd` by resolution. A video reference can change the output
+rate or add a separate input charge. If the clip length is unknown, the
+estimate uses the model's maximum input duration. For per-clip Kling and
+Veo rates, check `by_resolution_usd` and the defaults in `assumes`.
 
-| Family | Slug | Headline / video | Notes |
+| Family | Slug | List price | Notes |
 |--------|------|------------------|-------|
 | [HappyWan (Wan 4)](#happywan-wan-4) | `happywan-wan4` | from $0.07004 / output s | Reference video billed separately |
 | [HappyWan Prime](#happywan-prime) | `happywan-prime` | from $0.094154 / output s | Up to 4K HDR, separate reference video rate |
@@ -347,7 +345,7 @@ upstream's cap). The catalog's `pricing` block carries the tables:
 | Seedance 1.0 Pro | `seedance-1-0-pro` | $0.210 | ByteDance 720p, 5s, t2v + i2v (per video) |
 | Seedance 1.5 Pro | `seedance-1-5-pro` | $0.160 | ByteDance 720p, 5s, t2v + i2v (per video) |
 | Seedance 2 | `seedance-2` | $0.122–$1.40 / s | ByteDance 480p–4k, **billed per second, rate depends on resolution** (720p: $0.272/s, 5s ≈ $1.36) |
-| Seedance 2.5 | `seedance-2-5` | $0.198–$0.86 / s | ByteDance 480p / 720p / 1080p, 4–30s, **billed per second** (720p: $0.426/s, 5s ≈ $2.13); first/last frame, reference images + video + audio |
+| Seedance 2.5 | `seedance-2-5` | $0.114–$1.005 / s | 480p / 720p / 1080p / 4k, 4–30 s, [480p drafts](#1080p-on-seedance-25-draft-final) |
 | [Seedance 2.6](#seedance-26) | `seedance-2-6` | $0.389–$1.555 / s | 720p / 1080p / 4k, 4–30 s, up to 30 images, 10 videos and 10 audio tracks |
 | Seedance 2 Fast | `seedance-2-fast` | $0.13–$0.27 / s | Faster, cheaper Seedance 2 line — 480p / 720p, 4–15s, billed per second |
 | Seedance 2 Mini | `seedance-2-mini` | $0.08–$0.17 / s | Smallest Seedance 2 line — 480p / 720p, 4–15s, billed per second |
@@ -386,7 +384,7 @@ curl -X POST https://api.gpuniq.com/v1/llm/videos/jobs \
 
 Poll `GET /v1/llm/videos/jobs/{job_id}` with the returned `data.job_id` and the same API key. Read `data.video.url` when `data.status` is `completed`.
 
-- **Duration and size.** The default is 5 seconds at 720p. The model accepts integer durations from 2 to 45 seconds. For 480p text-only requests, use at least 4 seconds. Supported aspect ratios are `16:9` (default), `9:16`, `1:1`, `4:3`, `3:4`, `21:9` and `auto`.
+- **Duration and size.** The default is 5 seconds at 720p. The model accepts integer durations from 2 to 45 seconds. For 480p text-only requests, use at least 4 seconds. Supported aspect ratios are `16:9` (text-only default), `9:16`, `1:1`, `4:3`, `3:4`, `21:9` and `auto`. With a frame or reference input, omit `aspect_ratio` to follow the source proportions.
 - **Frame guidance.** Send the first frame in `image_url`. Add `last_frame_url` to guide the ending. Frame guidance and reference-media inputs are mutually exclusive.
 - **Reference guidance.** Use `reference_image_urls` for up to 50 images, `video_urls` for up to 10 videos and `audio_urls` for up to 10 audio tracks. Supply fetchable HTTPS URLs. Reference videos can total up to 45 seconds.
 
@@ -400,14 +398,14 @@ GPUniq applies the two public rates separately. For example, 5 seconds of output
 
 ### HappyWan Prime
 
-Use `happywan-prime` for 4K output with optional HDR. Prime shares the
-[HappyWan frame and reference rules](#happywan-wan-4), including the
-four-second minimum for 480p text-only jobs. It delivers MP4 with native
+Use `happywan-prime` for 4K output with optional HDR. Prime accepts 2–45 seconds
+(4–45 for 480p text-only jobs) and follows the same
+[frame and reference rules as HappyWan](#happywan-wan-4). It delivers MP4 with native
 audio. Omit `audio`, `seed`, `mode`, `output_quality` and `video_task`.
 
 For HDR, send `"resolution": "4k"` and `"hdr": true` together.
-The catalog lists the HDR price under `4k-hdr`. The request always uses
-`4k` for the resolution. With HDR omitted, a 4K job renders in SDR.
+The catalog lists the HDR price under `4k-hdr`. A 4K request without the
+HDR flag renders in SDR.
 
 ```bash
 curl -X POST https://api.gpuniq.com/v1/llm/videos/jobs \
@@ -535,7 +533,7 @@ resolution, clip length and reference video determine the charge.
 | `seedance-1-0-pro` | Seedance 1.0 Pro | 720p | 5s | t2v, i2v | **Flat $0.210 / video** |
 | `seedance-1-5-pro` | Seedance 1.5 Pro | 720p | 5s | t2v, i2v | **Flat $0.160 / video** |
 | `seedance-2` | Seedance 2 | 480p / 720p / 1080p / 4k | 4–15s (5) | t2v, i2v, first/last-frame, ref-to-video (image + video + audio refs) | **Per second, by resolution — see below** |
-| `seedance-2-5` | Seedance 2.5 | 480p / 720p / 1080p (or a 480p [draft → 1080p final](#1080p-on-seedance-25-draft-final)) | **4–30s** (5) | t2v, i2v, first/last-frame, ref-to-video (image + video + audio refs) | **Per second, by resolution — see below** |
+| `seedance-2-5` | Seedance 2.5 | 480p / 720p / 1080p / 4k (or a 480p [draft → 1080p final](#1080p-on-seedance-25-draft-final)) | **4–30s** (5) | t2v, i2v, first/last-frame, ref-to-video (image + video + audio refs) | **Per second, by resolution — see below** |
 | `seedance-2-6` | [Seedance 2.6](#seedance-26) | 720p / 1080p / 4k | **4–30s** (5) | t2v, i2v, first/last-frame, ref-to-video | **Per second, by resolution** |
 | `seedance-2-fast` | Seedance 2 Fast | 480p / 720p | 4–15s (5) | t2v, i2v, first/last-frame, ref-to-video | **Per second, by resolution** |
 | `seedance-2-mini` | Seedance 2 Mini | 480p / 720p | 4–15s (5) | t2v, i2v, first/last-frame, ref-to-video | **Per second, by resolution** |
@@ -553,21 +551,8 @@ resolution, clip length and reference video determine the charge.
   | `1080p` | $0.612 | $0.368 |
   | `4k` | $1.40 | $0.84 |
 
-  `seedance-2-5`:
-
-  | Resolution | $/second | $/second with reference video(s) |
-  |------------|----------|----------------------------------|
-  | `480p` | $0.198 | $0.119 |
-  | `720p` (default) | $0.426 | $0.255 |
-  | `1080p` | $0.86 | $1.03 — **output seconds only** |
-
-  1080p on `seedance-2-5` is reached two ways at the same $0.86/s: a
-  direct `"resolution": "1080p"` render, or the
-  [final of a 480p draft](#1080p-on-seedance-25-draft-final) — then you
-  pay for both jobs, $0.198 + $0.86 = **$1.058 per second** at list
-  price. A 1080p job with reference video bills its output seconds
-  only — the reference clip adds nothing at this tier. There is no 4k
-  on this SKU.
+  See the [Seedance 2.5 rates](#seedance-25-pricing) and
+  [Seedance 2.6 rates](#seedance-26) for longer clips.
 
   `seedance-2-fast` / `seedance-2-mini`:
 
@@ -576,21 +561,15 @@ resolution, clip length and reference video determine the charge.
   | `480p` | $0.13 | $0.075 | $0.08 | $0.05 |
   | `720p` (default) | $0.27 | $0.165 | $0.17 | $0.104 |
 
-  A 5-second 720p `seedance-2` generation (the default) costs
-  5 × $0.272 = **$1.36**; the same clip on `seedance-2-5` is
-  5 × $0.426 = **$2.13**. Reference-to-video jobs use the lower
-  per-second rate but are billed for the output duration **plus the
-  reference-clip seconds** (the upstream meters reference footage too).
-  The clip length isn't knowable at submit, so the kickoff
-  `estimated_cost_usd` assumes the worst case — the input cap, **15 s**
-  on `seedance-2` / `-fast` / `-mini` and **30 s** on `seedance-2-5` —
-  and the final `cost_usd` is recomputed from the measured clip length,
-  so short references settle cheaper than the estimate. A 5s 720p
-  `seedance-2-5` ref-to-video job estimates (5 + 30) × $0.255 =
-  **$8.93** and bills (5 + your actual clip seconds) × $0.255. The two
-  `-pro` SKUs, by contrast, are a flat per-video price regardless of
-  duration. Always read the `cost_usd` field of the completion response
-  for the exact amount charged.
+  Five seconds of 720p output without reference video cost **$1.36**
+  on Seedance 2, **$1.27** on Seedance 2.5 and **$1.945** on Seedance 2.6.
+  With reference video, add the input seconds to the output seconds
+  and use the reference rate. On 2.5, the standard output price is the minimum.
+
+  To get an estimate, send the job body to `POST /v1/llm/videos/jobs/estimate`.
+  When the API cannot measure the reference clip, it assumes 30 input
+  seconds on 2.5 and 2.6 or 15 on other Seedance 2 models. Check
+  `data.cost_usd` on completion for the amount charged.
 </Callout>
 
 **Choosing between them:**
@@ -600,8 +579,7 @@ resolution, clip length and reference video determine the charge.
   predictable price.
 - **`seedance-1-0-pro`** — the previous pro model ($0.210/clip); keep
   using it only if you've tuned prompts against it.
-- **`seedance-2`** — the high-quality tier with the widest resolution
-  menu (up to 4k). Priced per second, so it scales with clip length.
+- **`seedance-2`** — generate 4–15 seconds at resolutions from 480p to 4K.
 - **`seedance-2-5`** — choose it for [480p drafts](#1080p-on-seedance-25-draft-final)
   or [editing and extension](#editing-extension).
 - **`seedance-2-6`** — [generate up to 30 seconds at 4K](#seedance-26)
@@ -665,28 +643,22 @@ i2v it supports:
   (`reference_image_urls`) and reference audio tracks
   (`audio_url` / `audio_urls`), in any combination. The counts are per
   SKU: `seedance-2`, `-fast` and `-mini` take **9 images, 3 clips and 3
-  audio tracks**. Both `seedance-2-5` and `seedance-2-6` take **30 images, 10 clips and 10
-  audio tracks**. Audio references
-  need at least one image or video reference alongside them (the API
-  returns a 400 otherwise). A single `image_url` sent together with any
+  audio tracks**. Both `seedance-2-5` and `seedance-2-6` take
+  **30 images, 10 clips and 10 audio tracks**. Include at least one image
+  or video with an audio reference. A single `image_url` sent together with any
   reference input is treated as a subject reference rather than a start
   frame. First/last-frame and reference-to-video are mutually exclusive
   — when any reference input is attached, `last_frame_url` is dropped.
-- **Resolution choice** — via `resolution`; the per-second price scales
-  with it (see the pricing tables above). The menu is per SKU:
-  `seedance-2` renders `480p` / `720p` / `1080p` / `4k`;
-  `seedance-2-5` renders `480p` / `720p` / `1080p` (and a 480p render
-  can be [finished at 1080p](#1080p-on-seedance-25-draft-final));
-  `seedance-2-6` renders `720p` / `1080p` / `4k`.
-  `-fast` and `-mini` render `480p` / `720p` only. A direct request
-  above the menu is a 400.
+- **Resolution** — `seedance-2` and `seedance-2-5` render `480p`, `720p`,
+  `1080p` or `4k`. `seedance-2-6` starts at `720p` and also renders
+  `1080p` or `4k`. Fast and Mini render `480p` or `720p`.
 - **Generated audio track** — set `audio: true` to have the model
   generate sound for the clip. Default is `false`; we always send the
   flag explicitly, so an omitted field means a silent clip.
 
 `duration` applies to every Seedance SKU. `seedance-2`, `-fast` and
-`-mini` accept **4–15** seconds. Both `seedance-2-5` and `seedance-2-6` accept **4–30**. On the
-Seedance 2 line, `aspect_ratio` additionally accepts `auto`, `21:9`,
+`-mini` accept **4–15** seconds. Both `seedance-2-5` and `seedance-2-6` accept **4–30**.
+On the Seedance 2 line, `aspect_ratio` additionally accepts `auto`, `21:9`,
 `4:3` and `3:4` — omit it in i2v mode to follow the input frame's
 geometry.
 
@@ -773,9 +745,9 @@ field; it is also listed by `GET /v1/llm/models/catalog`).
 | Field | Type | Accepted on `seedance-2-5` | Default |
 |-------|------|----------------------------|---------|
 | `model` | string | `"seedance-2-5"` — required | — |
-| `prompt` | string | required, 1–20 000 characters (10 000 with `video_task`) | — |
+| `prompt` | string | required, 1–30,000 characters (keep `video_task` prompts within 10,000) | — |
 | `duration` | int | **any integer 4–30** (seconds) | `5` |
-| `resolution` | string | **`480p`, `720p` or `1080p`** — `4k` is a 400. At `1080p`: no `last_frame_url`, no `video_task`, and `aspect_ratio: auto` needs an image or video input | `720p` |
+| `resolution` | string | `480p`, `720p`, `1080p` or `4k`. For editing and extension, use `480p` or `720p`. | `720p` |
 | `aspect_ratio` | string | `16:9`, `9:16`, `1:1`, `auto`, `21:9`, `4:3`, `3:4` | `16:9` (`auto` follows the input frames) |
 | `image_url` | string | https URL or `data:` URI — **start frame** (i2v) | — |
 | `last_frame_url` | string | https URL or `data:` URI — **end frame**; requires `image_url` | — |
@@ -785,7 +757,7 @@ field; it is also listed by `GET /v1/llm/models/catalog`).
 | `audio_url` | string | one reference audio track (MP3/WAV) | — |
 | `audio_urls` | array of string | **up to 10** reference audio tracks; merged with `audio_url` | — |
 | `audio` | bool | `true` makes the model generate the clip's soundtrack | `false` |
-| `seed` | int | accepted by the schema, **has no effect on this SKU** | — |
+| `seed` | int | advisory, from `-1` (random) to `4294967295` | — |
 | `mode`, `character_orientation` | — | ignored (Kling-family fields) | — |
 
 **Generation modes.** Four, and the frame modes and reference modes are
@@ -826,7 +798,7 @@ field; it is also listed by `GET /v1/llm/models/catalog`).
 |-------|---------|-------|
 | `reference_image_urls` | JPG, PNG, WebP | ≤ 30 images (`image_url` counts as one of them in reference mode) |
 | `video_url` + `video_urls` | any common container (MP4, WebM, MKV, MOV) | ≤ 10 clips, 2–30 s combined, ≤ 50 MB total |
-| `audio_url` + `audio_urls` | MP3, WAV | ≤ 10 tracks, ≤ 30 s combined |
+| `audio_url` + `audio_urls` | MP3, WAV | ≤ 10 tracks, ≤ 30 s per track |
 | `image_url`, `last_frame_url` | JPG, PNG, WebP | one image each |
 
 <Callout kind="info">
@@ -899,42 +871,36 @@ not pixel-identical preservation of the untouched regions.
   usual provider failover.
 </Callout>
 
-**Cost.** Billed exactly like reference-to-video: `(source seconds +
-output seconds) × the reference rate` for your resolution. A 10 s source
-edited at 480p bills 20 s; the same source extended by 4 s bills 14 s.
-Because an edit's output length isn't knowable at submit, the kickoff
-`estimated_cost_usd` assumes the source's measured length and the final
-`cost_usd` is recomputed from the upstream invoice.
+#### Seedance 2.5 pricing
 
-**Cost**
+| Resolution | USD per output second without reference video | USD per input and output second with reference video |
+|---|---:|---:|
+| `480p` | $0.114 | $0.068 |
+| `720p` (default) | $0.254 | $0.152 |
+| `1080p` | $0.625 | $0.374 |
+| `4k` | $1.005 | $0.601 |
 
-| Resolution | $/second | $/second in reference-to-video mode |
-|------------|----------|-------------------------------------|
-| `480p` | $0.198 | $0.119 |
-| `720p` (default) | $0.426 | $0.255 |
-| `1080p` | $0.86 | $1.03 — output seconds only |
+Without reference video, multiply the output duration by the standard rate.
+With reference video, GPUniq charges the higher of two amounts at every resolution.
 
-Billed per second of output, i.e. `rate × duration`. In
-reference-to-video mode at 480p / 720p the upstream meters `(input + output)` seconds,
-so the reference-clip length is added to the billed seconds, capped at
-30 s; at 1080p only the output seconds are billed. Because clip length isn't knowable at submit, the kickoff
-`estimated_cost_usd` assumes that 30 s cap and the final `cost_usd` is
-recomputed from the measured length — a ref job with short clips settles
-well under its estimate.
+- The standard rate multiplied by output seconds.
+- The reference rate multiplied by the sum of output and reference video
+  seconds. Input duration rounds up to whole seconds and is capped at 30.
 
-Worked examples:
+For edits, count the source clip as input and the edited clip as output.
+For extensions, count only the new footage as output.
 
-- 5 s, 720p, t2v → 5 × $0.426 = **$2.13**
-- 30 s, 720p, t2v → 30 × $0.426 = **$12.78**
-- 10 s, 480p, t2v → 10 × $0.198 = **$1.98**
-- 8 s, 720p, ref-to-video with a 6 s clip → estimated
-  (8 + 30) × $0.255 = **$9.69**, billed (8 + 6) × $0.255 = **$3.57**
-- 30 s, 1080p, t2v → 30 × $0.86 = **$25.80**
-- 20 s, 1080p, ref-to-video with a 14 s clip → 20 × $1.03 = **$20.60**
-- 30 s, 1080p via a draft → 480p draft 30 × $0.198 = $5.94, then the
-  final 30 × $0.86 = $25.80 — **$31.74** for both jobs
+For example, 8 seconds of 720p output with a 6-second clip cost the
+greater of 8 × $0.254 = $2.032 and (8 + 6) × $0.152 = **$2.128**.
+With a 2-second reference, (8 + 2) × $0.152 is $1.52, so the minimum
+**$2.032** applies. If the clip length is unknown, the estimate uses
+(8 + 30) × $0.152 = **$5.776**.
 
 **Example request**
+
+Replace the example URLs with accessible files. The response below
+assumes a six-second video reference and an initial estimate based on
+the 30-second limit.
 
 ```bash
 # 1. Kick off — 8-second 720p reference-to-video with generated audio
@@ -956,7 +922,7 @@ curl -X POST https://api.gpuniq.com/v1/llm/videos/jobs \
   }'
 
 # → {"exception":0,"data":{"job_id":"vid_e93e98c7ca5e4982876b",
-#                          "status":"pending","estimated_cost_usd":9.69,
+#                          "status":"pending","estimated_cost_usd":5.776,
 #                          "inputs":{"mode":"reference-to-video",
 #                                    "reference_videos":1,"reference_images":2,
 #                                    "reference_audio":0,...},...}}
@@ -967,7 +933,7 @@ curl https://api.gpuniq.com/v1/llm/videos/jobs/vid_e93e98c7ca5e4982876b \
 
 # → {"exception":0,"data":{"status":"completed",
 #                          "video":{"url":"https://.../out.mp4"},
-#                          "cost_usd":3.57,"balance_usd":41.02}}
+#                          "cost_usd":2.128,"balance_usd":41.02}}
 ```
 
 The simplest possible call is just the slug and a prompt — everything
@@ -992,17 +958,16 @@ look at it, and then render **the same shot** at 1080p. On
 
 | You send | Draft Mode | You get | List price |
 |----------|------------|---------|------------|
-| `"resolution": "480p"` | **on**, automatically | a 480p clip, plus a `draft` block: the same shot can be rendered at 1080p for 7 days | $0.198/s |
-| `"resolution": "720p"` (default) | off | a 720p clip | $0.426/s |
-| `"resolution": "1080p"` | off | a 1080p clip in one job | $0.86/s |
-| `POST /v1/llm/videos/jobs/{job_id}/final` on a 480p draft | — | the draft's shot at 1080p, as a new job | $0.86/s |
+| `"resolution": "480p"` | on | a draft with a 1080p offer valid for 7 days | $0.114/s |
+| `"resolution": "720p"` (default) | off | a 720p clip | $0.254/s |
+| `"resolution": "1080p"` | off | a direct 1080p clip | $0.625/s |
+| `"resolution": "4k"` | off | a direct 4K clip | $1.005/s |
+| `POST /v1/llm/videos/jobs/{job_id}/final` on a 480p draft | — | a new 1080p job | $0.625/s |
 
-**Which one to use.** Draft Mode pays off when you iterate on a prompt:
-try it at 480p a few times and pay the 1080p rate only for the take you
-keep. Four 5-second tries and one keeper cost 4 × $0.99 + $4.30 =
-**$8.26** through drafts, against 4 × $4.30 = **$17.20** as four direct
-1080p renders. When you already know the shot, a direct 1080p render is
-one job and $0.99 cheaper per 5 s than draft + final.
+**When to use drafts.** Four five-second previews and one 1080p final
+cost 4 × $0.57 + $3.125 = **$5.405** without reference video. Four direct
+1080p renders cost **$12.50**. When you already know the shot, a single
+direct render saves the $0.57 preview charge.
 
 ##### Without Draft Mode: 1080p in one job
 
@@ -1024,7 +989,7 @@ curl -X POST https://api.gpuniq.com/v1/llm/videos/jobs \
   }'
 
 # → {"exception":0,"data":{"job_id":"vid_5d2e81c0b7a94f6e8c13",
-#                          "status":"pending","estimated_cost_usd":4.3,...}}
+#                          "status":"pending","estimated_cost_usd":3.125,...}}
 
 # 2. Poll every 3–5 s until status is completed or failed
 curl https://api.gpuniq.com/v1/llm/videos/jobs/vid_5d2e81c0b7a94f6e8c13 \
@@ -1032,7 +997,7 @@ curl https://api.gpuniq.com/v1/llm/videos/jobs/vid_5d2e81c0b7a94f6e8c13 \
 
 # → {"exception":0,"data":{"status":"completed",
 #                          "video":{"url":"https://.../out.mp4"},
-#                          "cost_usd":4.3,...}}     ← no "draft" block
+#                          "cost_usd":3.125,...}}     ← no "draft" block
 ```
 
 ```python Python
@@ -1059,27 +1024,16 @@ print(d["status"], d.get("video", {}).get("url"), d.get("cost_usd"))
 ```
 </CodeGroup>
 
-What is different at 1080p:
-
-- No `last_frame_url` and no `video_task` (edit / extend run at 480p or
-  720p). A start frame (`image_url`) and reference images, videos and
-  audio all work.
-- `aspect_ratio: "auto"` needs an image or a video to take the frame
-  from; without one, name a ratio (`16:9`, `9:16`, `1:1`, `4:3`, `3:4`,
-  `21:9`). Each of these is a 400 at kickoff, before anything is billed.
-- With reference video the rate is $1.03/s and **only the output
-  seconds** are billed; the reference clip adds nothing at this tier.
-- The tier renders on a single upstream, so there is no provider
-  failover. If your personal price falls below what that upstream
-  charges, the job is refused with `no_provider_available` — contact
-  support.
+A direct 1080p job with reference video uses the
+[Seedance 2.5 pricing formula](#seedance-25-pricing). The `/final`
+endpoint charges for 1080p output seconds only.
 
 ##### With Draft Mode: 480p draft, then the 1080p final
 
 **1. Render the 480p draft.** An ordinary job with `"model":
 "seedance-2-5"` and `"resolution": "480p"`. There is no draft flag to
 set: a fresh 480p render on this SKU is kept as a draft automatically.
-It is billed like any 480p clip ($0.198/s).
+It is billed like any 480p clip ($0.114/s).
 
 ```bash
 curl -X POST https://api.gpuniq.com/v1/llm/videos/jobs \
@@ -1106,11 +1060,11 @@ a draft carries the offer for its final:
   "job_id": "vid_3f1c0b5e2a7d4c8e9f01",
   "model": "seedance-2-5",
   "video": { "url": "https://.../draft.mp4", "stored_url": "https://api.gpuniq.com/v1/llm/media/....mp4" },
-  "cost_usd": 5.94,
+  "cost_usd": 3.42,
   "draft": {
     "final_available": true,
     "final_resolution": "1080p",
-    "final_estimated_cost_usd": 25.8,
+    "final_estimated_cost_usd": 18.75,
     "expires_at": "2026-10-08T08:12:40+00:00",
     "final_endpoint": "/v1/llm/videos/jobs/vid_3f1c0b5e2a7d4c8e9f01/final"
   }
@@ -1128,12 +1082,12 @@ curl -X POST https://api.gpuniq.com/v1/llm/videos/jobs/vid_3f1c0b5e2a7d4c8e9f01/
 
 # → {"exception":0,"data":{"job_id":"vid_9a07d2c4e6b84f13a5c7","status":"pending",
 #                          "model":"seedance-2-5","resolution":"1080p",
-#                          "final_of":"vid_3f1c0b5e2a7d4c8e9f01","estimated_cost_usd":25.8}}
+#                          "final_of":"vid_3f1c0b5e2a7d4c8e9f01","estimated_cost_usd":18.75}}
 ```
 
 The answer is a **new** `job_id`. Poll it at
 `GET /v1/llm/videos/jobs/{job_id}` like any other video job. It is
-charged on delivery at the 1080p rate, $0.86/s at list price. In the web
+charged on delivery at the 1080p rate, $0.625/s at list price. In the web
 chat's video panel the same action is the **1080p · $X** button next to
 Download.
 
@@ -1191,7 +1145,7 @@ upscale of the draft file.
   its `draft` block, so to check whether a result can still go to 1080p,
   poll the 480p job and read `data.draft`; keep the 480p `job_id` — it is
   the only handle the final takes.
-- Drafts exist only for `seedance-2-5` at `480p`. A 720p or 1080p job,
+- Drafts exist only for `seedance-2-5` at `480p`. A 720p, 1080p or 4K job,
   an edit/extend job (`video_task`) and every other model have no draft.
 - No `draft` block in a completed 480p job means the clip was rendered
   on a route that cannot keep a draft (for example after an internal
@@ -1212,13 +1166,13 @@ an envelope with a non-zero `exception`, so branch on
 | `no_provider_available` | 400 | The final isn't available at your current price. Contact support. |
 | `provider_unavailable` | 503 | Temporary. Retry with backoff. |
 
-**Cost of a 1080p clip**, at list price — through a draft (two jobs) or directly (one job):
+**Cost of a 1080p clip without reference video** at list price
 
-| Duration | 480p draft ($0.198/s) | 1080p final ($0.86/s) | Total | Direct 1080p |
+| Duration | 480p draft ($0.114/s) | 1080p final ($0.625/s) | Total | Direct 1080p |
 |----------|-----------------------|-----------------------|-------|--------------|
-| 5 s | $0.99 | $4.30 | **$5.29** | $4.30 |
-| 10 s | $1.98 | $8.60 | **$10.58** | $8.60 |
-| 30 s | $5.94 | $25.80 | **$31.74** | $25.80 |
+| 5 s | $0.57 | $3.125 | **$3.695** | $3.125 |
+| 10 s | $1.14 | $6.25 | **$7.39** | $6.25 |
+| 30 s | $3.42 | $18.75 | **$22.17** | $18.75 |
 
 A draft rendered in reference-to-video mode bills at the reference rate
 (see above); the final always bills its output seconds at the 1080p rate.
