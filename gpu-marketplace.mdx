@@ -156,14 +156,36 @@ job = client.marketplace.create_order_async(
 import time
 while True:
     status = client.marketplace.get_order_status(job["job_id"])
-    if status["status"] in ("completed", "failed"):
+    if status["status"] in ("completed", "failed", "timeout", "cancelled"):
         break
     time.sleep(2)
 ```
 
-<Callout kind="tip">
-  Use async orders for production systems to handle network timeouts gracefully.
-</Callout>
+### Recovering a lost order response
+
+Before the first POST, save a unique key for the logical order and its complete request body. For example, an orchestrator with a 420-second local timeout can allow 360 seconds for startup and leave one minute to reconcile the result.
+
+Send this JSON to `POST /v1/marketplace/order/async` using your personal API key. Replace the sample offer and image. The optional lease in this example releases the rental if your controller stops renewing it.
+
+```json
+{
+  "agent_id": 29279811,
+  "docker_image": "ubuntu:22.04",
+  "pricing_type": "minute",
+  "idempotency_key": "render-8187-attempt-1",
+  "startup_timeout_seconds": 360,
+  "lease_seconds": 300
+}
+```
+
+- Store `data.job_id` from the receipt. After a disconnect or HTTP 524, repeat the same request with the same key. A changed payload returns 409. Keep a key unique per owner and operation. Deduplication lasts at least 24 hours.
+- The key takes 1–128 printable ASCII characters without spaces. You can also send it in `Idempotency-Key`. Conflicting header and body keys return 422.
+- The startup timer includes the queue, provisioning and image pull. Set 30–3600 seconds. A keyed request defaults to 420 seconds. Other asynchronous requests default to 3600.
+- The regular `POST /v1/marketplace/order` also returns a job when any of these controls is present. Without them the regular endpoint stays synchronous and can exceed a proxy timeout.
+
+Poll `GET /v1/marketplace/order/status/{job_id}` every few seconds. For `pending`, `creating` or `waiting_instance`, keep polling or [cancel by UUID](/managing-instances#pending-jobs). On `completed`, save the numeric `data.result_data.order_id`. On `failed`, `timeout` or `cancelled`, stop polling. A new attempt uses a new key.
+
+If you set a lease, [renew it](/managing-instances#time-limited-rentals) as soon as the rental is available. Startup time and rental time have separate deadlines.
 
 ## Pricing
 

@@ -9,12 +9,15 @@ All GPU deployment modes (Marketplace, Dex-Cloud, Burst) create instances. Once 
 
 ## List Instances
 
+To see live rentals and pending starts without stopped and failed rows, request
+`GET /v1/instances/my?active_only=true&page=1&page_size=20`. Filtering runs before pagination. Omit `active_only` to keep the default listing.
+
 <CodeGroup>
 ```python Python SDK
 from gpuniq import GPUniq
 client = GPUniq(api_key="gpuniq_your_key")
 
-# Active instances
+# Default listing
 instances = client.instances.list(page=1, page_size=20)
 for inst in instances["instances"]:
     print(f"Task {inst['task_id']}: {inst['status']} — {inst['gpu_model']}")
@@ -88,6 +91,14 @@ client.instances.delete(task_id=456)
   Deleting an instance is irreversible. All data on the instance will be lost. Use [Volumes](/volumes) for persistent data.
 </Callout>
 
+A successful `DELETE /v1/instances/{id}` for a numeric rental stops further billing. Provider cleanup runs in the background. Charges for previous usage and prepaid periods still follow the plan.
+
+### Time-limited rentals
+
+Optionally supply `lease_seconds` with an [asynchronous order](/gpu-marketplace#recovering-a-lost-order-response). The lease starts at delivery. Enable or extend a live lease with `PUT /v1/instances/{id}/lease` using the numeric ID and a JSON body such as `{"lease_seconds":300}`. The accepted range is 60–86400 seconds. The response includes `data.lease_expires_at` as a Unix timestamp in seconds.
+
+For a five-minute lease, renew every minute while work is running. Check each response. A lost connection to your controller can also end the rental. An expired lease cannot be renewed. To scale down, delete the rental explicitly or let its lease expire. The cleanup worker runs periodically, so observe the actual status before relying on completion.
+
 ### Rename
 
 ```python
@@ -153,13 +164,17 @@ Returns 24-hour and 7-day uptime segments and percentages.
 
 ## Pending Jobs
 
-Track deployment jobs that haven't completed yet:
+Use `DELETE /v1/instances/{job_id}` with the job UUID while an order is pending, including `waiting_instance`. The older `DELETE /v1/instances/pending/jobs/{job_id}` path remains available.
+
+If cancellation returns 404, read `GET /v1/marketplace/order/status/{job_id}` under the same owner. If delivery won the race, delete only the numeric `data.result_data.order_id` from that completed job.
+
+The Python SDK also supports the pending-job endpoint.
 
 ```python
 jobs = client.instances.list_pending_jobs()
 
 # Cancel a pending job
-client.instances.cancel_pending_job(job_id="abc-123")
+client.instances.cancel_pending_job(job_id="1e3cd817-0a52-4aae-b28c-7f5855b1ccc8")
 ```
 
 ## Best Practices
