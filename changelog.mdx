@@ -33,6 +33,32 @@ description: Track the latest updates and improvements to GPUniq.
 
 </Update>
 
+<Update label="2026-12-24" description="Improved media failover reliability, canonical error codes, and per-model image n limits" tags={["improvement", "fix", "llm"]}>
+
+## Images & Video Reliability
+
+- **Consistent error taxonomy & HTTP status mapping:** Failed image and video
+  jobs now always return canonical `error_code` values
+  (`content_moderation`, `invalid_request`, `input_rejected`,
+  `upstream_bad_response`, or `generation_failed`). Synchronous image
+  endpoints (`POST /v1/llm/images/generations` and
+  `POST /v1/openai/images/generations`) now consistently return HTTP `400`
+  (`invalid_request` / `model_not_image`), `429` (`rate_limit_exceeded`), and
+  `504` (`render_timeout`, nothing charged) instead of generic server errors.
+- **Per-model `n` limit on synchronous image endpoints:** Both native and
+  OpenAI-compatible `/images/generations` endpoints now enforce each model's
+  output limit instead of clamping to `4` (allowing up to `n=8` on
+  `ideogram-4-6` and returning HTTP `400 invalid_request` when `n` is out of
+  range).
+- **Stronger automatic failover & stall protection:** Media jobs automatically
+  detect stalled `processing` jobs, rate-limited status checks, and transient
+  polling outages, failing over across eligible routes before returning a
+  terminal error (with zero charge for failed jobs). Synchronous image
+  requests share a bounded 300-second cascade budget and return `504
+  render_timeout` if exhausted.
+
+</Update>
+
 <Update label="2026-12-24" description="Kling 4.5 Preview, Ideogram 4.6, and Grok Imagine Image 2.0 fixes" tags={["fix", "llm"]}>
 
 ## Video
